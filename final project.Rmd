@@ -1,0 +1,780 @@
+---
+title: "Final Project"
+output: html_document
+date: "2026-11-19"
+---
+
+## Research Question
+
+Can attributes of an athlete help explain Olympic medal success?
+
+## Load Data
+
+```{r load-data}
+# Load the package and the complete dataset
+library(olympicAthletes)
+data(olympic_athletes)
+
+athletes_raw <- olympic_athletes
+
+# Keep only Summer Olympic participations from 2000 through 2024
+athletes_raw <- subset(
+  athletes_raw,
+  year >= 2000 & year <= 2024 & season == "Summer"
+)
+
+# Display the size of the filtered dataset
+data.frame(
+  rows = nrow(athletes_raw),
+  columns = ncol(athletes_raw)
+)
+```
+
+## Remove Missing Athlete Attributes
+
+```{r remove-missing}
+# Remove rows missing sex, age, height, or weight
+athletes_clean <- athletes_raw[
+  complete.cases(athletes_raw[, c("sex", "age", "height", "weight")]),
+]
+
+# Report how many rows were removed
+data.frame(
+  before = nrow(athletes_raw),
+  after = nrow(athletes_clean),
+  removed = nrow(athletes_raw) - nrow(athletes_clean)
+)
+```
+
+## Remove Duplicate Rows
+
+```{r remove-duplicates}
+# Remove completely identical rows
+rows_before <- nrow(athletes_clean)
+
+athletes_clean <- athletes_clean[
+  !duplicated(athletes_clean),
+]
+
+# Report how many duplicates were removed
+data.frame(
+  before = rows_before,
+  after = nrow(athletes_clean),
+  removed = rows_before - nrow(athletes_clean)
+)
+```
+
+## Identify Medal Success
+
+```{r medal-success}
+# Mark medal-winning participations: 1 = medal, 0 = no medal
+athletes_clean$medal_won <- as.integer(
+  !is.na(athletes_clean$medal)
+)
+
+# Count participations with and without a medal
+data.frame(
+  outcome = c("No medal", "Medal"),
+  participations = c(
+    sum(athletes_clean$medal_won == 0),
+    sum(athletes_clean$medal_won == 1)
+  )
+)
+```
+
+## Inspect Numeric Values
+
+```{r inspect-values}
+# Summarize age, height in cm, and weight in kg
+summary(athletes_clean[, c("age", "height", "weight")])
+```
+
+
+
+
+```{r descriptive-statistics-by-sex}
+# ==================================================
+# 3.1 DESCRIPTIVE STATISTICS - MALE AND FEMALE
+# ==================================================
+
+# Select male and female athletes
+male_athletes <- subset(athletes_clean, sex == "M")
+female_athletes <- subset(athletes_clean, sex == "F")
+
+# Variables to analyze
+numeric_vars <- c("age", "height", "weight")
+
+# Function to display descriptive statistics
+show_descriptive_stats <- function(data, group_name) {
+
+  cat("\n\n========================================\n")
+  cat(group_name, "\n")
+  cat("========================================\n\n")
+
+  # 1. Overall descriptive statistics
+  cat("1. OVERALL DESCRIPTIVE STATISTICS\n\n")
+
+  descriptive_stats <- data.frame(
+    Attribute = c("Age (years)", "Height (cm)", "Weight (kg)"),
+    Mean = sapply(data[numeric_vars], mean, na.rm = TRUE),
+    Median = sapply(data[numeric_vars], median, na.rm = TRUE),
+    SD = sapply(data[numeric_vars], sd, na.rm = TRUE),
+    Minimum = sapply(data[numeric_vars], min, na.rm = TRUE),
+    Maximum = sapply(data[numeric_vars], max, na.rm = TRUE),
+    row.names = NULL
+  )
+
+  descriptive_stats[-1] <- lapply(
+    descriptive_stats[-1], round, 2
+  )
+
+  print(descriptive_stats)
+
+  # 2. Medal distribution
+  cat("\n2. MEDAL DISTRIBUTION\n\n")
+
+  medal_counts <- table(
+    factor(data$medal_won, levels = c(0, 1))
+  )
+
+  medal_distribution <- data.frame(
+    Group = c("Non-medalists", "Medalists"),
+    Count = as.integer(medal_counts),
+    Percentage = round(
+      100 * as.numeric(medal_counts) / nrow(data),
+      2
+    )
+  )
+
+  print(medal_distribution)
+
+  # 3. Medalists vs Non-medalists
+  cat("\n3. MEDALISTS VS NON-MEDALISTS\n\n")
+
+  comparison_stats <- aggregate(
+    cbind(age, height, weight) ~ medal_won,
+    data = data,
+    FUN = mean
+  )
+
+  comparison_stats$medal_won <- ifelse(
+    comparison_stats$medal_won == 1,
+    "Medalists",
+    "Non-medalists"
+  )
+
+  names(comparison_stats)[1] <- "Group"
+
+  comparison_stats[-1] <- lapply(
+    comparison_stats[-1], round, 2
+  )
+
+  print(comparison_stats)
+
+}
+
+# ==================================================
+# MALE ATHLETES
+# ==================================================
+
+show_descriptive_stats(
+  male_athletes,
+  "MALE ATHLETES"
+)
+
+# ==================================================
+# FEMALE ATHLETES
+# ==================================================
+
+show_descriptive_stats(
+  female_athletes,
+  "FEMALE ATHLETES"
+)
+```
+
+```{r eda-age-distribution, fig.width=10, fig.height=5}
+library(ggplot2)
+library(dplyr)
+
+# Prepare data for visualization
+eda_data <- athletes_clean %>%
+  filter(sex %in% c("M", "F")) %>%
+  mutate(
+    Sex = factor(
+      sex,
+      levels = c("M", "F"),
+      labels = c("Male", "Female")
+    ),
+    Medal_Status = factor(
+      medal_won,
+      levels = c(0, 1),
+      labels = c("Non-medalists", "Medalists")
+    )
+  )
+
+# Graph 1: Age distribution
+ggplot(eda_data, aes(x = age, fill = Sex)) +
+  geom_histogram(
+    binwidth = 2,
+    color = "white",
+    boundary = 0
+  ) +
+  facet_wrap(~Sex, ncol = 2, scales = "free_y") +
+  scale_fill_manual(
+    values = c("Male" = "#bacde1",
+               "Female" = "#9a332d")
+  ) +
+  labs(
+    title = "Age Distribution of Olympic Athletes",
+    subtitle = "Summer Olympic Games (2000-2024)",
+    x = "Age (years)",
+    y = "Number of Participations"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+```
+
+```{r eda-height-boxplot, fig.width=10, fig.height=5}
+ggplot(
+  eda_data,
+  aes(x = Medal_Status, y = height, fill = Medal_Status)
+) +
+  geom_boxplot(
+    alpha = 0.85,
+    outlier.alpha = 0.25
+  ) +
+  facet_wrap(~Sex, ncol = 2) +
+  scale_fill_manual(
+    values = c(
+      "Non-medalists" = "#bacde1",
+      "Medalists" = "#9a332d"
+    )
+  ) +
+  labs(
+    title = "Height by Medal Status and Sex",
+    subtitle = "Comparison of medalists and non-medalists",
+    x = "Medal Status",
+    y = "Height (cm)"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+```
+```{r eda-overlay-histogram, fig.width=10, fig.height=5}
+ggplot(
+  eda_data,
+  aes(x = age, fill = Medal_Status)
+) +
+  geom_histogram(
+    aes(y = after_stat(density)),
+    binwidth = 2,
+    boundary = 0,
+    position = "identity",
+    alpha = 0.45,
+    color = NA
+  ) +
+  facet_wrap(~Sex, ncol = 2) +
+  scale_fill_manual(
+    values = c(
+      "Non-medalists" = "#005BBA",
+      "Medalists" = "#BA0000"
+    )
+  ) +
+  labs(
+    title = "Age Distribution by Medal Status",
+    subtitle = "Medalists vs. Non-medalists",
+    x = "Age (years)",
+    y = "Density",
+    fill = "Medal Status"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "bottom")
+```
+
+```{r height-weight-scatter, fig.width=10, fig.height=5.5}
+library(ggplot2)
+library(dplyr)
+
+# Prepare data
+scatter_data <- athletes_clean %>%
+  filter(
+    sex %in% c("M", "F"),
+    !is.na(height),
+    !is.na(weight)
+  ) %>%
+  mutate(
+    Sex = factor(
+      sex,
+      levels = c("M", "F"),
+      labels = c("Male", "Female")
+    ),
+    Medal_Status = factor(
+      medal_won,
+      levels = c(0, 1),
+      labels = c("Non-medalists", "Medalists")
+    )
+  )
+
+# Create scatter plot
+ggplot(
+  scatter_data,
+  aes(x = height, y = weight, color = Medal_Status)
+) +
+  geom_point(
+    alpha = 0.15,
+    size = 0.8
+  ) +
+  facet_wrap(~Sex) +
+  geom_smooth(
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    linewidth = 1
+  ) +
+  scale_color_manual(
+    values = c(
+      "Non-medalists" = "#005BBA",
+      "Medalists" = "#BA0000"
+    )
+  ) +
+  labs(
+    title = "Height vs. Weight of Olympic Athletes",
+    subtitle = "Summer Olympics (2000–2024)",
+    x = "Height (cm)",
+    y = "Weight (kg)",
+    color = "Medal Status"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold")
+  )
+```
+
+```{r classification-development}
+# ==================================================
+# 5.A. CLASSIFICATION MODEL DEVELOPMENT
+# ==================================================
+
+# Prepare the dataset
+classification_data <- athletes_clean[
+  complete.cases(athletes_clean[, c(
+    "id", "medal_won", "age", "height",
+    "weight", "sex", "sport"
+  )]),
+]
+
+classification_data$sex <- factor(
+  classification_data$sex,
+  levels = c("F", "M")
+)
+
+classification_data$sport <- as.character(
+  classification_data$sport
+)
+
+# Split by athlete ID (80% training, 20% testing)
+set.seed(123)
+
+athlete_ids <- unique(classification_data$id)
+
+training_ids <- sample(
+  athlete_ids,
+  floor(0.8 * length(athlete_ids))
+)
+
+training_data <- classification_data[
+  classification_data$id %in% training_ids, ]
+
+testing_data <- classification_data[
+  !classification_data$id %in% training_ids, ]
+
+# Create training and validation subsets
+fit_ids <- unique(training_data$id)
+
+fit_ids <- sample(
+  fit_ids,
+  floor(0.8 * length(fit_ids))
+)
+
+fit_data <- training_data[
+  training_data$id %in% fit_ids, ]
+
+validation_data <- training_data[
+  !training_data$id %in% fit_ids, ]
+
+# Group rare sports into "Other"
+# Based only on the fitting dataset
+sport_counts <- table(fit_data$sport)
+
+major_sports <- names(sport_counts)[
+  sport_counts >= 100
+]
+
+prepare_sport <- function(data) {
+  data$sport_group <- ifelse(
+    data$sport %in% major_sports,
+    data$sport,
+    "Other"
+  )
+
+  data$sport_group <- factor(
+    data$sport_group,
+    levels = c(sort(major_sports), "Other")
+  )
+
+  data
+}
+
+fit_data <- prepare_sport(fit_data)
+validation_data <- prepare_sport(validation_data)
+training_data <- prepare_sport(training_data)
+testing_data <- prepare_sport(testing_data)
+
+# Build the logistic regression model
+logistic_model <- glm(
+  medal_won ~ age + height + weight +
+    sex + sport_group,
+  data = fit_data,
+  family = binomial(link = "logit")
+)
+
+# Display results
+summary(logistic_model)
+
+# Display model information
+cat("Fitting observations:", nrow(fit_data), "\n")
+cat("Validation observations:", nrow(validation_data), "\n")
+cat("Testing observations:", nrow(testing_data), "\n")
+
+cat("Model AIC:", AIC(logistic_model), "\n")
+
+# Odds ratios for the main attributes
+main_variables <- c("age", "height", "weight", "sexM")
+
+odds_ratios <- data.frame(
+  Variable = main_variables,
+  Odds_Ratio = round(
+    exp(coef(logistic_model)[main_variables]),
+    4
+  )
+)
+
+print(odds_ratios)
+```
+
+```{r classification-model-comparison}
+# ==================================================
+# 5.B. FEATURE SELECTION AND MODEL COMPARISON
+# ==================================================
+
+# Fit four logistic regression models
+model_1 <- glm(
+  medal_won ~ age,
+  data = fit_data,
+  family = binomial
+)
+
+model_2 <- glm(
+  medal_won ~ age + height + weight,
+  data = fit_data,
+  family = binomial
+)
+
+model_3 <- glm(
+  medal_won ~ age + height + weight + sex,
+  data = fit_data,
+  family = binomial
+)
+
+model_4 <- logistic_model
+
+models <- list(
+  "Age Only" = model_1,
+  "Physical Attributes" = model_2,
+  "Physical + Sex" = model_3,
+  "Full Model" = model_4
+)
+
+# Function to compute ROC-AUC without extra packages
+calculate_auc <- function(actual, scores) {
+  positive <- actual == 1
+  n_positive <- sum(positive)
+  n_negative <- sum(!positive)
+
+  if (n_positive == 0 || n_negative == 0) {
+    return(NA_real_)
+  }
+
+  ranks <- rank(scores, ties.method = "average")
+
+  (
+    sum(ranks[positive]) -
+      n_positive * (n_positive + 1) / 2
+  ) / (n_positive * n_negative)
+}
+
+# Compare models on validation data
+comparison_results <- data.frame(
+  Model = names(models),
+  AIC = sapply(models, AIC),
+  Validation_AUC = sapply(models, function(m) {
+    probabilities <- predict(
+      m,
+      newdata = validation_data,
+      type = "response"
+    )
+
+    calculate_auc(
+      validation_data$medal_won,
+      probabilities
+    )
+  }),
+  row.names = NULL
+)
+
+comparison_results$AIC <- round(
+  comparison_results$AIC, 2
+)
+
+comparison_results$Validation_AUC <- round(
+  comparison_results$Validation_AUC, 4
+)
+
+print(comparison_results)
+
+# Select model with highest validation AUC
+best_index <- which.max(
+  comparison_results$Validation_AUC
+)
+
+best_model <- models[[best_index]]
+
+cat(
+  "Selected Model:",
+  comparison_results$Model[best_index],
+  "\n"
+)
+```
+
+```{r classification-threshold}
+# ==================================================
+# THRESHOLD SELECTION USING VALIDATION DATA
+# ==================================================
+
+# Validation probabilities
+validation_probabilities <- predict(
+  best_model,
+  newdata = validation_data,
+  type = "response"
+)
+
+# F1-score calculation
+calculate_f1 <- function(actual, predicted) {
+  TP <- sum(actual == 1 & predicted == 1)
+  FP <- sum(actual == 0 & predicted == 1)
+  FN <- sum(actual == 1 & predicted == 0)
+
+  denominator <- 2 * TP + FP + FN
+
+  if (denominator == 0) {
+    return(0)
+  }
+
+  2 * TP / denominator
+}
+
+# Test thresholds from 0.05 to 0.50
+thresholds <- seq(0.05, 0.50, by = 0.01)
+
+f1_scores <- sapply(thresholds, function(t) {
+  predicted <- ifelse(
+    validation_probabilities >= t,
+    1, 0
+  )
+
+  calculate_f1(
+    validation_data$medal_won,
+    predicted
+  )
+})
+
+best_threshold <- thresholds[which.max(f1_scores)]
+
+cat("Selected threshold:", best_threshold, "\n")
+cat("Validation F1:", max(f1_scores), "\n")
+
+# Visualization of threshold selection
+plot(
+  thresholds, f1_scores,
+  type = "l",
+  lwd = 2,
+  col = "#347EAA",
+  main = "F1-Score by Classification Threshold",
+  xlab = "Classification Threshold",
+  ylab = "Validation F1-Score"
+)
+
+abline(
+  v = best_threshold,
+  col = "#D39B32",
+  lty = 2,
+  lwd = 2
+)
+```
+
+```{r classification-final-evaluation}
+# ==================================================
+# 5.C. CLASSIFICATION AND MODEL EVALUATION
+# ==================================================
+
+# 1. Refit selected model on full training data
+final_model <- glm(
+  formula(best_model),
+  data = training_data,
+  family = binomial
+)
+
+# 2. Predict medal probabilities on testing set
+test_probabilities <- predict(
+  final_model,
+  newdata = testing_data,
+  type = "response"
+)
+
+# 3. Apply selected classification threshold
+test_predictions <- ifelse(
+  test_probabilities >= best_threshold,
+  1, 0
+)
+
+actual <- testing_data$medal_won
+
+# 4. Confusion matrix
+confusion_matrix <- table(
+  Actual = factor(actual, levels = c(0, 1)),
+  Predicted = factor(test_predictions, levels = c(0, 1))
+)
+
+print(confusion_matrix)
+
+# 5. Extract confusion matrix values
+TN <- confusion_matrix["0", "0"]
+FP <- confusion_matrix["0", "1"]
+FN <- confusion_matrix["1", "0"]
+TP <- confusion_matrix["1", "1"]
+
+# 6. Classification metrics
+accuracy <- (TP + TN) / sum(confusion_matrix)
+
+precision <- if ((TP + FP) == 0) 0 else
+  TP / (TP + FP)
+
+recall <- if ((TP + FN) == 0) 0 else
+  TP / (TP + FN)
+
+f1 <- if ((precision + recall) == 0) 0 else
+  2 * precision * recall / (precision + recall)
+
+auc <- calculate_auc(
+  actual,
+  test_probabilities
+)
+
+# 7. Baseline classifier:
+# Always predicts No Medal
+baseline_predictions <- rep(0, length(actual))
+
+baseline_accuracy <- mean(
+  baseline_predictions == actual
+)
+
+# 8. Display evaluation table
+evaluation_results <- data.frame(
+  Metric = c(
+    "Accuracy",
+    "Precision",
+    "Recall",
+    "F1-Score",
+    "ROC-AUC"
+  ),
+  Full_Model = round(
+    c(accuracy, precision, recall, f1, auc),
+    4
+  )
+)
+
+print(evaluation_results)
+
+cat("\nBaseline Accuracy:",
+    round(baseline_accuracy, 4), "\n")
+
+cat("Selected Model:",
+    comparison_results$Model[best_index], "\n")
+
+cat("Selected Threshold:",
+    best_threshold, "\n")
+```
+
+```{r classification-roc, fig.width=8, fig.height=5}
+library(ggplot2)
+
+# ROC curve points
+roc_thresholds <- c(
+  Inf,
+  sort(unique(test_probabilities), decreasing = TRUE),
+  -Inf
+)
+
+roc_points <- data.frame(
+  Threshold = roc_thresholds
+)
+
+roc_points$TPR <- sapply(roc_thresholds, function(t) {
+  sum(test_probabilities >= t & actual == 1) /
+    sum(actual == 1)
+})
+
+roc_points$FPR <- sapply(roc_thresholds, function(t) {
+  sum(test_probabilities >= t & actual == 0) /
+    sum(actual == 0)
+})
+
+roc_plot <- ggplot(
+  roc_points,
+  aes(x = FPR, y = TPR)
+) +
+  geom_line(color = "#347EAA", linewidth = 1.1) +
+  geom_abline(
+    intercept = 0,
+    slope = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  coord_equal() +
+  labs(
+    title = "ROC Curve - Olympic Medal Classification",
+    subtitle = paste(
+      "Test AUC =", round(auc, 3)
+    ),
+    x = "False Positive Rate",
+    y = "True Positive Rate"
+  ) +
+  theme_minimal(base_size = 13)
+
+print(roc_plot)
+
+# Export for PowerPoint
+dir.create(
+  "outputs/figures",
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+ggsave(
+  "outputs/figures/classification_roc.png",
+  plot = roc_plot,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+```
